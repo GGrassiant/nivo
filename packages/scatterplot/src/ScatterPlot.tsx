@@ -3,10 +3,12 @@ import { SvgWrapper, Container, useDimensions, CartesianMarkers, WithChartRef } 
 import { Axes, Grid } from '@nivo/axes'
 import { BoxLegendSvg } from '@nivo/legends'
 import { useScatterPlot } from './hooks'
+import { useQuadrantZoom } from './useQuadrantZoom'
 import { svgDefaultProps } from './props'
 import { ScatterPlotAnnotations } from './ScatterPlotAnnotations'
 import { Nodes } from './Nodes'
 import { Mesh } from './Mesh'
+import { QuadrantZoomMesh } from './QuadrantZoomMesh'
 import { ScatterPlotDatum, ScatterPlotLayerId, ScatterPlotSvgProps } from './types'
 
 type InnerScatterPlotProps<RawDatum extends ScatterPlotDatum> = Omit<
@@ -43,6 +45,11 @@ const InnerScatterPlot = <RawDatum extends ScatterPlotDatum>({
     isInteractive = svgDefaultProps.isInteractive,
     useMesh = svgDefaultProps.useMesh,
     debugMesh = svgDefaultProps.debugMesh,
+    enableQuadrantZoom = svgDefaultProps.enableQuadrantZoom,
+    quadrantZoomOrigin,
+    zoomBounds,
+    defaultZoomBounds,
+    onQuadrantClick,
     onMouseEnter,
     onMouseMove,
     onMouseLeave,
@@ -65,11 +72,31 @@ const InnerScatterPlot = <RawDatum extends ScatterPlotDatum>({
         partialMargin
     )
 
-    const { xScale, yScale, nodes, legendData } = useScatterPlot<RawDatum>({
+    const {
+        zoomBounds: activeZoomBounds,
+        quadrants,
+        toggleQuadrant,
+        effectiveXScaleSpec,
+        effectiveYScaleSpec,
+        origin: activeQuadrantOrigin,
+    } = useQuadrantZoom<RawDatum>({
         data,
         xScaleSpec,
-        xFormat,
         yScaleSpec,
+        width: innerWidth,
+        height: innerHeight,
+        origin: quadrantZoomOrigin,
+        enableQuadrantZoom,
+        zoomBounds,
+        defaultZoomBounds,
+        onQuadrantClick,
+    })
+
+    const { xScale, yScale, nodes, legendData } = useScatterPlot<RawDatum>({
+        data,
+        xScaleSpec: effectiveXScaleSpec,
+        xFormat,
+        yScaleSpec: effectiveYScaleSpec,
         yFormat,
         width: innerWidth,
         height: innerHeight,
@@ -165,24 +192,50 @@ const InnerScatterPlot = <RawDatum extends ScatterPlotDatum>({
         )
     }
 
-    if (layers.includes('mesh') && isInteractive && useMesh) {
-        layerById.mesh = (
-            <Mesh<RawDatum>
-                key="mesh"
-                nodes={nodes}
-                width={innerWidth}
-                height={innerHeight}
-                onMouseEnter={onMouseEnter}
-                onMouseMove={onMouseMove}
-                onMouseLeave={onMouseLeave}
-                onMouseDown={onMouseDown}
-                onMouseUp={onMouseUp}
-                onClick={onClick}
-                onDoubleClick={onDoubleClick}
-                tooltip={tooltip}
-                debug={debugMesh}
-            />
-        )
+    if (layers.includes('mesh') && isInteractive) {
+        if (enableQuadrantZoom && quadrants) {
+            layerById.mesh = (
+                <QuadrantZoomMesh<RawDatum>
+                    key="mesh"
+                    nodes={nodes}
+                    width={innerWidth}
+                    height={innerHeight}
+                    xScale={xScale}
+                    yScale={yScale}
+                    origin={activeQuadrantOrigin}
+                    quadrants={quadrants}
+                    zoomBounds={activeZoomBounds}
+                    onToggleQuadrant={toggleQuadrant}
+                    onMouseEnter={onMouseEnter}
+                    onMouseMove={onMouseMove}
+                    onMouseLeave={onMouseLeave}
+                    onMouseDown={onMouseDown}
+                    onMouseUp={onMouseUp}
+                    onClick={onClick}
+                    onDoubleClick={onDoubleClick}
+                    tooltip={tooltip}
+                    debug={debugMesh}
+                />
+            )
+        } else if (useMesh) {
+            layerById.mesh = (
+                <Mesh<RawDatum>
+                    key="mesh"
+                    nodes={nodes}
+                    width={innerWidth}
+                    height={innerHeight}
+                    onMouseEnter={onMouseEnter}
+                    onMouseMove={onMouseMove}
+                    onMouseLeave={onMouseLeave}
+                    onMouseDown={onMouseDown}
+                    onMouseUp={onMouseUp}
+                    onClick={onClick}
+                    onDoubleClick={onDoubleClick}
+                    tooltip={tooltip}
+                    debug={debugMesh}
+                />
+            )
+        }
     }
 
     if (layers.includes('annotations')) {

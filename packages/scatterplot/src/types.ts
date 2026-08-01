@@ -1,4 +1,4 @@
-import { AriaAttributes, FunctionComponent, MouseEvent } from 'react'
+import { AriaAttributes, FunctionComponent, KeyboardEvent, MouseEvent } from 'react'
 import { SpringValues } from '@react-spring/web'
 import {
     Dimensions,
@@ -86,6 +86,26 @@ export type ScatterPlotLayerId =
     | 'mesh'
     | 'legends'
     | 'annotations'
+
+export type ScatterPlotQuadrantId = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'
+
+export interface ScatterPlotZoomBounds {
+    x: [number, number]
+    y: [number, number]
+}
+
+export interface ScatterPlotQuadrantOrigin {
+    // data-space value, not pixels
+    x: number
+    // data-space value, not pixels
+    y: number
+}
+
+export type ScatterPlotQuadrantClickHandler = (
+    quadrant: ScatterPlotQuadrantId | null,
+    bounds: ScatterPlotZoomBounds | null,
+    event: MouseEvent<any> | KeyboardEvent<any>
+) => void
 export interface ScatterPlotLayerProps<RawDatum extends ScatterPlotDatum> {
     xScale: AnyScale
     yScale: AnyScale
@@ -143,6 +163,16 @@ export type ScatterPlotCommonProps<RawDatum extends ScatterPlotDatum> = {
     isInteractive: boolean
     useMesh: boolean
     debugMesh: boolean
+    enableQuadrantZoom: boolean
+    // defaults to the center of the chart's actual data domain when omitted (see
+    // `useQuadrantZoom`) - a static `{ x: 0, y: 0 }` default would silently collapse quadrants
+    // for datasets that don't straddle zero on both axes.
+    quadrantZoomOrigin?: ScatterPlotQuadrantOrigin
+    // controlled: pass `zoomBounds`/`onQuadrantClick`. uncontrolled: pass `defaultZoomBounds`
+    // (optional) and read the active quadrant back via `onQuadrantClick`.
+    zoomBounds?: ScatterPlotZoomBounds | null
+    defaultZoomBounds?: ScatterPlotZoomBounds | null
+    onQuadrantClick?: ScatterPlotQuadrantClickHandler
     onMouseEnter: ScatterPlotMouseHandler<RawDatum>
     onMouseMove: ScatterPlotMouseHandler<RawDatum>
     onMouseLeave: ScatterPlotMouseHandler<RawDatum>

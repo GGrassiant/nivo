@@ -667,6 +667,111 @@ describe('annotations', () => {
     })
 })
 
+describe('quadrant zoom', () => {
+    const quadrantData = [
+        {
+            id: 'default',
+            data: [
+                { x: -5, y: -5 },
+                { x: 5, y: 5 },
+            ],
+        },
+    ]
+
+    // keyboard activation doesn't depend on DOM layout (unlike the mouse hit-test, which relies
+    // on `getBoundingClientRect` - meaningless under jsdom), so it's what's exercised here; mouse
+    // hit-testing and coordinate math are covered by the Cypress component tests instead, which
+    // run in a real browser.
+    const quadrantBaseProps = {
+        width: 500,
+        height: 300,
+        data: quadrantData,
+        animate: false,
+        xScale: { type: 'linear' as const, min: -10, max: 10 },
+        yScale: { type: 'linear' as const, min: -10, max: 10 },
+        enableQuadrantZoom: true,
+    }
+
+    it('does not render the quadrant mesh by default', () => {
+        const wrapper = mount(<ScatterPlot<{ x: number; y: number }> {...baseProps} />)
+        expect(wrapper.find('[data-testid="scatterplot.quadrant-mesh"]').exists()).toBe(false)
+    })
+
+    it('does not render the quadrant mesh when isInteractive is false', () => {
+        const wrapper = mount(
+            <ScatterPlot<{ x: number; y: number }> {...quadrantBaseProps} isInteractive={false} />
+        )
+        expect(wrapper.find('[data-testid="scatterplot.quadrant-mesh"]').exists()).toBe(false)
+    })
+
+    it('narrows the domain on quadrant activation, and restores it on a second activation', () => {
+        const wrapper = mount(<ScatterPlot<{ x: number; y: number }> {...quadrantBaseProps} />)
+
+        const positionsBefore = wrapper
+            .find('Node')
+            .map(node => node.prop<ScatterPlotNodeData<{ x: number; y: number }>>('node').x)
+
+        wrapper
+            .find('[data-testid="scatterplot.quadrant.topRight"]')
+            .first()
+            .simulate('keydown', { key: 'Enter' })
+        wrapper.update()
+
+        const positionsAfterZoom = wrapper
+            .find('Node')
+            .map(node => node.prop<ScatterPlotNodeData<{ x: number; y: number }>>('node').x)
+        expect(positionsAfterZoom).not.toEqual(positionsBefore)
+
+        wrapper
+            .find('[data-testid="scatterplot.quadrant.topRight"]')
+            .first()
+            .simulate('keydown', { key: ' ' })
+        wrapper.update()
+
+        const positionsAfterReset = wrapper
+            .find('Node')
+            .map(node => node.prop<ScatterPlotNodeData<{ x: number; y: number }>>('node').x)
+        expect(positionsAfterReset).toEqual(positionsBefore)
+    })
+
+    it('supports controlled zoomBounds + onQuadrantClick, driven externally rather than by internal state', () => {
+        const onQuadrantClick = jest.fn()
+        const wrapper = mount(
+            <ScatterPlot<{ x: number; y: number }>
+                {...quadrantBaseProps}
+                zoomBounds={null}
+                onQuadrantClick={onQuadrantClick}
+            />
+        )
+
+        const activateTopRight = () =>
+            wrapper
+                .find('[data-testid="scatterplot.quadrant.topRight"]')
+                .first()
+                .simulate('keydown', { key: 'Enter' })
+
+        activateTopRight()
+        expect(onQuadrantClick).toHaveBeenNthCalledWith(
+            1,
+            'topRight',
+            { x: [0, 10], y: [0, 10] },
+            expect.anything()
+        )
+
+        wrapper.update()
+        activateTopRight()
+        // with a fixed `zoomBounds={null}` prop, the hook never sees its own zoomed state
+        // reflected back, so the second activation reports zooming *into* topRight again
+        // rather than toggling back out - proving the chart is controlled externally.
+        expect(onQuadrantClick).toHaveBeenNthCalledWith(
+            2,
+            'topRight',
+            { x: [0, 10], y: [0, 10] },
+            expect.anything()
+        )
+    })
+})
+
 describe('accessibility', () => {
     it('should forward root aria properties to the SVG element', () => {
         const wrapper = mount(

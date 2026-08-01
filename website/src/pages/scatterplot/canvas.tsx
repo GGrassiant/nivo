@@ -70,6 +70,7 @@ const initialProperties = {
     enableGridY: canvasDefaultProps.enableGridY,
     isInteractive: canvasDefaultProps.isInteractive,
     debugMesh: canvasDefaultProps.debugMesh,
+    enableQuadrantZoom: canvasDefaultProps.enableQuadrantZoom,
     legends: [
         {
             anchor: 'bottom-right',
