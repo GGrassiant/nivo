@@ -76,6 +76,7 @@ const initialProperties = {
     isInteractive: svgDefaultProps.isInteractive,
     useMesh: svgDefaultProps.useMesh,
     debugMesh: svgDefaultProps.debugMesh,
+    enableQuadrantZoom: svgDefaultProps.enableQuadrantZoom,
     legends: [
         {
             anchor: 'bottom-right',

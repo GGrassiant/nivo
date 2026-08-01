@@ -13,11 +13,13 @@ import {
 import {
     Container,
     useDimensions,
+    getDistance,
     getRelativeCursor,
     isCursorInRect,
     mergeRefs,
     WithChartRef,
 } from '@nivo/core'
+import { ScaleLinear, ScaleLog, ScaleSymlog } from '@nivo/scales'
 import { useTheme } from '@nivo/theming'
 import { renderAnnotationsToCanvas } from '@nivo/annotations'
 import { CanvasAxisProps, renderAxesToCanvas, renderGridLinesToCanvas } from '@nivo/axes'
@@ -26,7 +28,21 @@ import { useTooltip } from '@nivo/tooltip'
 import { useVoronoiMesh, renderVoronoiToCanvas, renderVoronoiCellToCanvas } from '@nivo/voronoi'
 import { canvasDefaultProps, svgDefaultProps } from './props'
 import { useScatterPlot, useScatterPlotAnnotations } from './hooks'
-import { ScatterPlotCanvasProps, ScatterPlotDatum, ScatterPlotNodeData } from './types'
+import { useQuadrantZoom } from './useQuadrantZoom'
+import {
+    ScatterPlotCanvasProps,
+    ScatterPlotDatum,
+    ScatterPlotNodeData,
+    ScatterPlotQuadrantId,
+} from './types'
+
+const HIT_PADDING = 4
+
+// only used when `enableQuadrantZoom` is true, at which point `useQuadrantZoom` has already
+// confirmed both scales are reversible (linear/log/symlog), so `.invert()` is guaranteed to
+// exist at runtime even though the computed scale's static type also covers non-invertible
+// ordinal scale types.
+type InvertibleScale = ScaleLinear<number> | ScaleLog | ScaleSymlog
 
 type InnerScatterPlotCanvasProps<RawDatum extends ScatterPlotDatum> = Omit<
     ScatterPlotCanvasProps<RawDatum>,
@@ -61,6 +77,11 @@ const InnerScatterPlotCanvas = <RawDatum extends ScatterPlotDatum>({
     annotations = canvasDefaultProps.annotations,
     isInteractive = canvasDefaultProps.isInteractive,
     debugMesh = canvasDefaultProps.debugMesh,
+    enableQuadrantZoom = canvasDefaultProps.enableQuadrantZoom,
+    quadrantZoomOrigin,
+    zoomBounds,
+    defaultZoomBounds,
+    onQuadrantClick,
     onMouseEnter,
     onMouseMove,
     onMouseLeave,
@@ -83,11 +104,31 @@ const InnerScatterPlotCanvas = <RawDatum extends ScatterPlotDatum>({
         partialMargin
     )
 
-    const { xScale, yScale, nodes, legendData } = useScatterPlot<RawDatum>({
+    const {
+        zoomBounds: activeZoomBounds,
+        quadrants,
+        toggleQuadrant,
+        effectiveXScaleSpec,
+        effectiveYScaleSpec,
+        origin: activeQuadrantOrigin,
+    } = useQuadrantZoom<RawDatum>({
         data,
         xScaleSpec,
-        xFormat,
         yScaleSpec,
+        width: innerWidth,
+        height: innerHeight,
+        origin: quadrantZoomOrigin,
+        enableQuadrantZoom,
+        zoomBounds,
+        defaultZoomBounds,
+        onQuadrantClick,
+    })
+
+    const { xScale, yScale, nodes, legendData } = useScatterPlot<RawDatum>({
+        data,
+        xScaleSpec: effectiveXScaleSpec,
+        xFormat,
+        yScaleSpec: effectiveYScaleSpec,
         yFormat,
         width: innerWidth,
         height: innerHeight,
@@ -234,6 +275,7 @@ const InnerScatterPlotCanvas = <RawDatum extends ScatterPlotDatum>({
     ])
 
     const { showTooltipFromEvent, hideTooltip } = useTooltip()
+    const [hoveredQuadrant, setHoveredQuadrant] = useState<ScatterPlotQuadrantId | null>(null)
 
     const getNodeFromMouseEvent = useCallback(
         (event: MouseEvent<HTMLCanvasElement>) => {
@@ -241,9 +283,53 @@ const InnerScatterPlotCanvas = <RawDatum extends ScatterPlotDatum>({
             if (!isCursorInRect(margin.left, margin.top, innerWidth, innerHeight, x, y)) return null
 
             const nodeIndex = delaunay.find(x - margin.left, y - margin.top)
-            return nodes[nodeIndex]
+            const node = nodes[nodeIndex]
+            if (!node) return null
+
+            // mesh's default hit-test radius is infinite (nearest node always wins). When
+            // quadrant zoom is enabled, a real radius is required so that clicks/hovers on
+            // genuinely empty background can fall through to quadrant detection instead.
+            if (enableQuadrantZoom) {
+                const distance = getDistance(x - margin.left, y - margin.top, node.x, node.y)
+                if (distance > node.size / 2 + HIT_PADDING) return null
+            }
+
+            return node
         },
-        [canvasEl, margin, innerWidth, innerHeight, delaunay, nodes]
+        [canvasEl, margin, innerWidth, innerHeight, delaunay, nodes, enableQuadrantZoom]
+    )
+
+    const getQuadrantFromMouseEvent = useCallback(
+        (event: MouseEvent<HTMLCanvasElement>): ScatterPlotQuadrantId | null => {
+            if (!enableQuadrantZoom || !quadrants) return null
+
+            const [x, y] = getRelativeCursor(canvasEl.current!, event)
+            if (!isCursorInRect(margin.left, margin.top, innerWidth, innerHeight, x, y)) return null
+
+            const invertibleXScale = xScale as InvertibleScale
+            const invertibleYScale = yScale as InvertibleScale
+            const dataX = invertibleXScale.invert(x - margin.left)
+            const dataY = invertibleYScale.invert(y - margin.top)
+
+            return dataY >= activeQuadrantOrigin.y
+                ? dataX >= activeQuadrantOrigin.x
+                    ? 'topRight'
+                    : 'topLeft'
+                : dataX >= activeQuadrantOrigin.x
+                  ? 'bottomRight'
+                  : 'bottomLeft'
+        },
+        [
+            enableQuadrantZoom,
+            quadrants,
+            canvasEl,
+            margin,
+            innerWidth,
+            innerHeight,
+            xScale,
+            yScale,
+            activeQuadrantOrigin,
+        ]
     )
 
     const handleMouseHover = useCallback(
@@ -252,6 +338,7 @@ const InnerScatterPlotCanvas = <RawDatum extends ScatterPlotDatum>({
             setCurrentNode(node)
 
             if (node) {
+                setHoveredQuadrant(null)
                 showTooltipFromEvent(createElement(tooltip, { node }), event)
                 if (currentNode && currentNode.id !== node.id) {
                     onMouseLeave?.(currentNode, event)
@@ -264,10 +351,12 @@ const InnerScatterPlotCanvas = <RawDatum extends ScatterPlotDatum>({
             } else {
                 hideTooltip()
                 if (currentNode) onMouseLeave?.(currentNode, event)
+                setHoveredQuadrant(getQuadrantFromMouseEvent(event))
             }
         },
         [
             getNodeFromMouseEvent,
+            getQuadrantFromMouseEvent,
             currentNode,
             setCurrentNode,
             showTooltipFromEvent,
@@ -283,6 +372,7 @@ const InnerScatterPlotCanvas = <RawDatum extends ScatterPlotDatum>({
         (event: MouseEvent<HTMLCanvasElement>) => {
             hideTooltip()
             setCurrentNode(null)
+            setHoveredQuadrant(null)
             if (currentNode) onMouseLeave?.(currentNode, event)
         },
         [hideTooltip, currentNode, setCurrentNode, onMouseLeave]
@@ -310,12 +400,24 @@ const InnerScatterPlotCanvas = <RawDatum extends ScatterPlotDatum>({
 
     const handleClick = useCallback(
         (event: MouseEvent<HTMLCanvasElement>) => {
-            if (onClick) {
-                const node = getNodeFromMouseEvent(event)
-                if (node) onClick(node, event)
+            const node = getNodeFromMouseEvent(event)
+            if (node) {
+                onClick?.(node, event)
+                return
+            }
+
+            if (enableQuadrantZoom) {
+                const quadrant = getQuadrantFromMouseEvent(event)
+                if (quadrant) toggleQuadrant(quadrant, event)
             }
         },
-        [getNodeFromMouseEvent, onClick]
+        [
+            getNodeFromMouseEvent,
+            onClick,
+            enableQuadrantZoom,
+            getQuadrantFromMouseEvent,
+            toggleQuadrant,
+        ]
     )
 
     const handleDoubleClick = useCallback(
@@ -336,7 +438,13 @@ const InnerScatterPlotCanvas = <RawDatum extends ScatterPlotDatum>({
             style={{
                 width: outerWidth,
                 height: outerHeight,
-                cursor: isInteractive ? 'auto' : 'normal',
+                cursor: !isInteractive
+                    ? 'normal'
+                    : hoveredQuadrant === null
+                      ? 'auto'
+                      : activeZoomBounds
+                        ? 'zoom-out'
+                        : 'zoom-in',
             }}
             onMouseEnter={isInteractive ? handleMouseHover : undefined}
             onMouseMove={isInteractive ? handleMouseHover : undefined}

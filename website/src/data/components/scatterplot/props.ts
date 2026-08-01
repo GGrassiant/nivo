@@ -417,6 +417,51 @@ const props: ChartProperty[] = [
         required: false,
     },
     {
+        key: 'enableQuadrantZoom',
+        group: 'Interactivity',
+        flavors: allFlavors,
+        help: 'Enable click-to-zoom on a chart quadrant, click again to zoom out.',
+        type: 'boolean',
+        required: false,
+        defaultValue: commonDefaultProps.enableQuadrantZoom,
+        control: { type: 'switch' },
+    },
+    {
+        key: 'quadrantZoomOrigin',
+        group: 'Interactivity',
+        flavors: allFlavors,
+        help: `
+            Data-space coordinates of the point splitting the chart into 4 quadrants.
+            Defaults to the center of the chart's data domain when omitted.
+        `,
+        type: 'object',
+        required: false,
+    },
+    {
+        key: 'zoomBounds',
+        group: 'Interactivity',
+        flavors: allFlavors,
+        help: 'Controlled active zoom bounds, use with `onQuadrantClick` to drive quadrant zoom externally.',
+        type: 'object',
+        required: false,
+    },
+    {
+        key: 'defaultZoomBounds',
+        group: 'Interactivity',
+        flavors: allFlavors,
+        help: 'Initial active zoom bounds when quadrant zoom is uncontrolled.',
+        type: 'object',
+        required: false,
+    },
+    {
+        key: 'onQuadrantClick',
+        group: 'Interactivity',
+        flavors: allFlavors,
+        help: 'onQuadrantClick handler, it receives the clicked quadrant id (or `null` when zooming out), the resulting zoom bounds (or `null`), and the mouse/keyboard event.',
+        type: '(quadrant, bounds, event) => void',
+        required: false,
+    },
+    {
         key: 'legends',
         group: 'Legends',
         flavors: ['svg', 'canvas'],

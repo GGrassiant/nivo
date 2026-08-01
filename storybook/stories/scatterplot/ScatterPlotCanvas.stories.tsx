@@ -5,13 +5,17 @@ import {
     ResponsiveScatterPlotCanvas,
     ScatterPlotCanvas,
     ScatterPlotNodeData,
+    ScatterPlotZoomBounds,
 } from '@nivo/scatterplot'
 
 const meta: Meta<typeof ScatterPlotCanvas> = {
     title: 'ScatterPlotCanvas',
     component: ScatterPlotCanvas,
     tags: ['autodocs'],
-    argTypes: { onClick: { action: 'clicked' } },
+    argTypes: {
+        onClick: { action: 'clicked' },
+        onQuadrantClick: { action: 'quadrant clicked' },
+    },
     onMouseEnter: { action: 'mouseenter' },
     onMouseLeave: { action: 'mouseleave' },
 }
@@ -399,6 +403,98 @@ const SyncCharts = () => {
  */
 export const SynchronizingCharts: Story = {
     render: () => <SyncCharts />,
+}
+
+type MagicQuadrantDatum = {
+    x: number
+    y: number
+}
+
+// straddles { x: 0, y: 0 } in all 4 directions, so every quadrant has data - a typical
+// "completeness of vision" (x) vs "ability to execute" (y) magic-quadrant use case.
+const magicQuadrantData = [
+    {
+        id: 'vendors',
+        data: [
+            { x: -8, y: 6 },
+            { x: -6, y: 8 },
+            { x: -7, y: 3 },
+            { x: 5, y: 7 },
+            { x: 7, y: 5 },
+            { x: 8, y: 8 },
+            { x: -5, y: -4 },
+            { x: -8, y: -7 },
+            { x: -3, y: -8 },
+            { x: 4, y: -5 },
+            { x: 6, y: -3 },
+            { x: 8, y: -8 },
+        ],
+    },
+]
+
+const magicQuadrantProps = {
+    width: 900,
+    height: 500,
+    margin: { top: 24, right: 24, bottom: 60, left: 60 },
+    nodeSize: 12,
+    data: magicQuadrantData,
+    xScale: { type: 'linear' as const, min: -10, max: 10 },
+    yScale: { type: 'linear' as const, min: -10, max: 10 },
+    axisTop: {},
+    axisRight: {},
+    axisBottom: {
+        legend: 'completeness of vision',
+        legendPosition: 'middle' as const,
+        legendOffset: 46,
+    },
+    axisLeft: {
+        legend: 'ability to execute',
+        legendPosition: 'middle' as const,
+        legendOffset: -46,
+    },
+    enableQuadrantZoom: true,
+}
+
+export const QuadrantZoomUncontrolled: Story = {
+    render: () => <ScatterPlotCanvas<MagicQuadrantDatum> {...magicQuadrantProps} />,
+}
+
+const ControlledQuadrantZoomCharts = () => {
+    const [zoomBounds, setZoomBounds] = useState<ScatterPlotZoomBounds | null>(null)
+
+    return (
+        <div
+            style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 16,
+            }}
+        >
+            <div style={{ height: 400 }}>
+                <ResponsiveScatterPlotCanvas<MagicQuadrantDatum>
+                    {...omit(magicQuadrantProps, ['width', 'height'])}
+                    zoomBounds={zoomBounds}
+                    onQuadrantClick={(_quadrant, bounds) => setZoomBounds(bounds)}
+                />
+            </div>
+            <div style={{ height: 400 }}>
+                <ResponsiveScatterPlotCanvas<MagicQuadrantDatum>
+                    {...omit(magicQuadrantProps, ['width', 'height'])}
+                    zoomBounds={zoomBounds}
+                    onQuadrantClick={(_quadrant, bounds) => setZoomBounds(bounds)}
+                />
+            </div>
+        </div>
+    )
+}
+
+/**
+ * Two charts sharing one `zoomBounds` state, kept in sync via
+ * `zoomBounds`/`onQuadrantClick` - clicking a quadrant on either
+ * chart zooms both.
+ */
+export const QuadrantZoomControlled: Story = {
+    render: () => <ControlledQuadrantZoomCharts />,
 }
 
 export const CustomTooltip = () => (

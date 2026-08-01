@@ -32,6 +32,7 @@ export const commonDefaultProps = {
     colors: { scheme: 'nivo' } as ScatterPlotCommonProps<ScatterPlotDatum>['colors'],
     isInteractive: true,
     debugMesh: false,
+    enableQuadrantZoom: false,
     tooltip: Tooltip,
     markers: [],
     legends: [],
